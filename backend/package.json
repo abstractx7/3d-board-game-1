@@ -1,0 +1,25 @@
+{
+  "name": "3d-board-game-backend",
+  "private": true,
+  "version": "0.0.1",
+
+  "scripts": {
+    "start": "node ./src/app.js",
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest run .",
+    "test-json": "timeout --signal=SIGKILL 60s npx vitest run --reporter=json --output-file=./resultado.json --pool=forks --testTimeout=60000 || true"
+  },
+  "devDependencies": {
+    "vite": "^7.3.1",
+    "vitest": "^4.0.18",
+    "supertest": "^7.2.2",
+    "nodemon": "^3.0.1"
+  },
+  "dependencies": {
+    "sqlite3": "^6.0.1",
+    "express": "^5.2.1",
+    "cors": "^2.8.5"
+  }
+}
