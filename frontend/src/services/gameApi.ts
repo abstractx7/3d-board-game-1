@@ -1,4 +1,5 @@
-import type { GameSnapshot } from '../types/game';
+import type { Board, GameSnapshot, Player } from '../types/game';
+import { DAMA_AZUL, DAMA_VERMELHA, PECA_AZUL, PECA_VERMELHA, VAZIA } from '../game/Grid';
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3334/api';
 
@@ -23,7 +24,24 @@ export async function loadSavedGame(): Promise<GameSnapshot | null> {
   const response = await requestApi(`${API_URL}/games/current`);
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(await readError(response));
-  return (await response.json()) as GameSnapshot;
+
+  const saved = (await response.json()) as GameSnapshot & { board?: unknown };
+  const oldGrid = (saved.grid || saved.board) as unknown;
+  if (!Array.isArray(oldGrid)) throw new Error('O arquivo salvo não contém um grid válido.');
+
+  const grid: Board = oldGrid.map((row: unknown[]) =>
+    row.map((piece: unknown) => {
+      if (typeof piece === 'number') return piece;
+      if (piece && typeof piece === 'object') {
+        const oldPiece = piece as { player?: Player; king?: boolean };
+        if (oldPiece.player === 'red') return oldPiece.king ? DAMA_VERMELHA : PECA_VERMELHA;
+        if (oldPiece.player === 'blue') return oldPiece.king ? DAMA_AZUL : PECA_AZUL;
+      }
+      return VAZIA;
+    }),
+  );
+
+  return { ...saved, grid };
 }
 
 export async function saveGame(snapshot: GameSnapshot): Promise<void> {

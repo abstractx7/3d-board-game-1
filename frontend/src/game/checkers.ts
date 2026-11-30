@@ -1,216 +1,223 @@
-import type { Board, Cell, Move, Piece, Player } from '../types/game';
+import type { Board, Cell, Move, Player } from '../types/game';
+import Grid, { PECA_AZUL, PECA_VERMELHA, VAZIA, ehDama, jogadorDaPeca, virarDama } from './Grid';
 
-const diagonalDirections = [
-  { row: -1, col: -1 },
-  { row: -1, col: 1 },
-  { row: 1, col: -1 },
-  { row: 1, col: 1 },
+const diagonais = [
+  { linha: -1, coluna: -1 },
+  { linha: -1, coluna: 1 },
+  { linha: 1, coluna: -1 },
+  { linha: 1, coluna: 1 },
 ];
 
-function isInsideBoard(row: number, col: number) {
-  return row >= 0 && row < 8 && col >= 0 && col < 8;
+function estaNoTabuleiro(linha: number, coluna: number): boolean {
+  return linha >= 0 && linha < 8 && coluna >= 0 && coluna < 8;
 }
 
-function getOtherPlayer(player: Player): Player {
-  return player === 'red' ? 'blue' : 'red';
+function outroJogador(jogador: Player): Player {
+  return jogador === 'red' ? 'blue' : 'red';
 }
 
 export function createInitialBoard(): Board {
-  const board: Board = [];
+  const tabuleiro = new Grid(8, 8);
 
-  for (let row = 0; row < 8; row += 1) {
-    const newRow: (Piece | null)[] = [];
+  for (let linha = 0; linha < 8; linha += 1) {
+    for (let coluna = 0; coluna < 8; coluna += 1) {
+      const casaEscura = (linha + coluna) % 2 === 1;
 
-    for (let col = 0; col < 8; col += 1) {
-      const isDarkSquare = (row + col) % 2 === 1;
-
-      if (!isDarkSquare) {
-        newRow.push(null);
-      } else if (row < 3) {
-        newRow.push({ player: 'blue', king: false });
-      } else if (row > 4) {
-        newRow.push({ player: 'red', king: false });
-      } else {
-        newRow.push(null);
+      if (casaEscura && linha < 3) {
+        tabuleiro.transformarCasa(linha, coluna, PECA_AZUL);
+      } else if (casaEscura && linha > 4) {
+        tabuleiro.transformarCasa(linha, coluna, PECA_VERMELHA);
       }
     }
-
-    board.push(newRow);
   }
 
-  return board;
+  return tabuleiro.grid;
 }
 
-function getCaptureMovesForPiece(board: Board, from: Cell): Move[] {
-  const piece = board[from.row][from.col];
-  const moves: Move[] = [];
-  if (!piece) return moves;
+function encontrarCapturas(tabuleiro: Board, origem: Cell): Move[] {
+  const peca = tabuleiro[origem.row][origem.col];
+  const jogador = jogadorDaPeca(peca);
+  const capturas: Move[] = [];
+  if (!jogador) return capturas;
 
-  for (const direction of diagonalDirections) {
-    if (!piece.king) {
-      const enemyRow = from.row + direction.row;
-      const enemyCol = from.col + direction.col;
-      const landingRow = from.row + direction.row * 2;
-      const landingCol = from.col + direction.col * 2;
-      const enemy = board[enemyRow]?.[enemyCol];
+  for (const direcao of diagonais) {
+    if (!ehDama(peca)) {
+      const linhaPeca = origem.row + direcao.linha;
+      const colunaPeca = origem.col + direcao.coluna;
+      const linhaDestino = origem.row + direcao.linha * 2;
+      const colunaDestino = origem.col + direcao.coluna * 2;
+      const pecaAdversaria = tabuleiro[linhaPeca]?.[colunaPeca];
 
       if (
-        isInsideBoard(landingRow, landingCol) &&
-        enemy?.player === getOtherPlayer(piece.player) &&
-        board[landingRow][landingCol] === null
+        pecaAdversaria !== undefined &&
+        jogadorDaPeca(pecaAdversaria) === outroJogador(jogador) &&
+        estaNoTabuleiro(linhaDestino, colunaDestino) &&
+        tabuleiro[linhaDestino][colunaDestino] === VAZIA
       ) {
-        moves.push({
-          from,
-          to: { row: landingRow, col: landingCol },
-          capture: { row: enemyRow, col: enemyCol },
+        capturas.push({
+          from: origem,
+          to: { row: linhaDestino, col: colunaDestino },
+          capture: { row: linhaPeca, col: colunaPeca },
         });
       }
       continue;
     }
 
-    let row = from.row + direction.row;
-    let col = from.col + direction.col;
-    while (isInsideBoard(row, col) && board[row][col] === null) {
-      row += direction.row;
-      col += direction.col;
+    let linhaPeca = origem.row + direcao.linha;
+    let colunaPeca = origem.col + direcao.coluna;
+
+    while (
+      estaNoTabuleiro(linhaPeca, colunaPeca) &&
+      tabuleiro[linhaPeca][colunaPeca] === VAZIA
+    ) {
+      linhaPeca += direcao.linha;
+      colunaPeca += direcao.coluna;
     }
 
-    const enemy = board[row]?.[col];
-    const landingRow = row + direction.row;
-    const landingCol = col + direction.col;
+    const pecaAdversaria = tabuleiro[linhaPeca]?.[colunaPeca];
+    const linhaDestino = linhaPeca + direcao.linha;
+    const colunaDestino = colunaPeca + direcao.coluna;
+
     if (
-      enemy?.player === getOtherPlayer(piece.player) &&
-      isInsideBoard(landingRow, landingCol) &&
-      board[landingRow][landingCol] === null
+      pecaAdversaria !== undefined &&
+      jogadorDaPeca(pecaAdversaria) === outroJogador(jogador) &&
+      estaNoTabuleiro(linhaDestino, colunaDestino) &&
+      tabuleiro[linhaDestino][colunaDestino] === VAZIA
     ) {
-      moves.push({
-        from,
-        to: { row: landingRow, col: landingCol },
-        capture: { row, col },
+      capturas.push({
+        from: origem,
+        to: { row: linhaDestino, col: colunaDestino },
+        capture: { row: linhaPeca, col: colunaPeca },
       });
     }
   }
 
-  return moves;
+  return capturas;
 }
 
-function getNormalMovesForPiece(board: Board, from: Cell): Move[] {
-  const piece = board[from.row][from.col];
-  const moves: Move[] = [];
-  if (!piece) return moves;
+function encontrarMovimentosSimples(tabuleiro: Board, origem: Cell): Move[] {
+  const peca = tabuleiro[origem.row][origem.col];
+  const jogador = jogadorDaPeca(peca);
+  const movimentos: Move[] = [];
+  if (!jogador) return movimentos;
 
-  let directions = diagonalDirections;
-  if (!piece.king && piece.player === 'red') {
-    directions = diagonalDirections.slice(0, 2);
-  } else if (!piece.king && piece.player === 'blue') {
-    directions = diagonalDirections.slice(2, 4);
-  }
+  let direcoes = diagonais;
+  if (!ehDama(peca) && jogador === 'red') direcoes = diagonais.slice(0, 2);
+  if (!ehDama(peca) && jogador === 'blue') direcoes = diagonais.slice(2, 4);
 
-  for (const direction of directions) {
-    let row = from.row + direction.row;
-    let col = from.col + direction.col;
+  for (const direcao of direcoes) {
+    let linha = origem.row + direcao.linha;
+    let coluna = origem.col + direcao.coluna;
 
-    while (isInsideBoard(row, col) && board[row][col] === null) {
-      moves.push({ from, to: { row, col } });
-      if (!piece.king) break;
-      row += direction.row;
-      col += direction.col;
+    while (estaNoTabuleiro(linha, coluna) && tabuleiro[linha][coluna] === VAZIA) {
+      movimentos.push({ from: origem, to: { row: linha, col: coluna } });
+      if (!ehDama(peca)) break;
+      linha += direcao.linha;
+      coluna += direcao.coluna;
     }
   }
 
-  return moves;
+  return movimentos;
 }
-export function getLegalMoves(board: Board, player: Player, chainFrom: Cell | null = null): Move[] {
-  const moves: Move[] = [];
 
-  if (chainFrom) {
-    return getCaptureMovesForPiece(board, chainFrom);
-  }
+export function getLegalMoves(tabuleiro: Board, jogador: Player, continuarDe: Cell | null = null): Move[] {
+  if (continuarDe) return encontrarCapturas(tabuleiro, continuarDe);
 
-  // Primeiro procura capturas. Se houver alguma, só elas podem ser jogadas.
-  for (let row = 0; row < 8; row += 1) {
-    for (let col = 0; col < 8; col += 1) {
-      if (board[row][col]?.player === player) {
-        moves.push(...getCaptureMovesForPiece(board, { row, col }));
+  const capturas: Move[] = [];
+  for (let linha = 0; linha < 8; linha += 1) {
+    for (let coluna = 0; coluna < 8; coluna += 1) {
+      if (jogadorDaPeca(tabuleiro[linha][coluna]) === jogador) {
+        capturas.push(...encontrarCapturas(tabuleiro, { row: linha, col: coluna }));
       }
     }
   }
 
-  if (moves.length > 0) return moves;
+  if (capturas.length > 0) return capturas;
 
-  for (let row = 0; row < 8; row += 1) {
-    for (let col = 0; col < 8; col += 1) {
-      if (board[row][col]?.player === player) {
-        moves.push(...getNormalMovesForPiece(board, { row, col }));
+  const movimentos: Move[] = [];
+  for (let linha = 0; linha < 8; linha += 1) {
+    for (let coluna = 0; coluna < 8; coluna += 1) {
+      if (jogadorDaPeca(tabuleiro[linha][coluna]) === jogador) {
+        movimentos.push(...encontrarMovimentosSimples(tabuleiro, { row: linha, col: coluna }));
       }
     }
   }
-
-  return moves;
+  return movimentos;
 }
 
-export function getMovesForPiece(board: Board, player: Player, from: Cell, chainFrom: Cell | null): Move[] {
-  const allMoves = getLegalMoves(board, player, chainFrom);
-  return allMoves.filter((move) => move.from.row === from.row && move.from.col === from.col);
+export function getMovesForPiece(
+  tabuleiro: Board,
+  jogador: Player,
+  origem: Cell,
+  continuarDe: Cell | null = null,
+): Move[] {
+  const movimentos = getLegalMoves(tabuleiro, jogador, continuarDe);
+  return movimentos.filter((movimento) =>
+    movimento.from.row === origem.row && movimento.from.col === origem.col,
+  );
 }
 
-export function getCaptureSequences(board: Board, player: Player, from: Cell, chainFrom: Cell | null): Move[][] {
-  const firstMoves = getMovesForPiece(board, player, from, chainFrom).filter((move) => move.capture);
-  const sequences: Move[][] = [];
+export function getCaptureSequences(
+  tabuleiro: Board,
+  jogador: Player,
+  origem: Cell,
+  continuarDe: Cell | null = null,
+): Move[][] {
+  const sequencias: Move[][] = [];
+  const primeirasCapturas = getMovesForPiece(tabuleiro, jogador, origem, continuarDe)
+    .filter((movimento) => movimento.capture);
 
-  function findNextMoves(currentBoard: Board, moves: Move[], sequence: Move[]) {
-    for (const move of moves) {
-      const nextBoard = applyMove(currentBoard, move);
-      const nextMoves = getMovesForPiece(nextBoard, player, move.to, move.to)
-        .filter((nextMove) => nextMove.capture);
+  function procurarProximas(tabuleiroAtual: Board, movimentos: Move[], caminho: Move[]): void {
+    for (const movimento of movimentos) {
+      const novoTabuleiro = applyMove(tabuleiroAtual, movimento);
+      const proximasCapturas = encontrarCapturas(novoTabuleiro, movimento.to);
+      const novoCaminho = [...caminho, movimento];
 
-      if (nextMoves.length === 0) {
-        sequences.push([...sequence, move]);
+      if (proximasCapturas.length === 0) {
+        sequencias.push(novoCaminho);
       } else {
-        findNextMoves(nextBoard, nextMoves, [...sequence, move]);
+        procurarProximas(novoTabuleiro, proximasCapturas, novoCaminho);
       }
     }
   }
 
-  findNextMoves(board, firstMoves, []);
-  return sequences;
+  procurarProximas(tabuleiro, primeirasCapturas, []);
+  return sequencias;
 }
 
-export function applyMove(board: Board, move: Move): Board {
-  const nextBoard = board.map((row) => row.slice());
-  const piece = nextBoard[move.from.row][move.from.col];
+export function applyMove(tabuleiro: Board, movimento: Move): Board {
+  const peca = tabuleiro[movimento.from.row][movimento.from.col];
+  const jogador = jogadorDaPeca(peca);
+  if (!jogador) return tabuleiro;
 
-  if (!piece) return nextBoard;
+  const novoTabuleiro = new Grid(8, 8, tabuleiro);
+  novoTabuleiro.mover(movimento.from, movimento.to);
 
-  nextBoard[move.from.row][move.from.col] = null;
-  if (move.capture) {
-    nextBoard[move.capture.row][move.capture.col] = null;
+  if (movimento.capture) {
+    novoTabuleiro.transformarCasa(movimento.capture.row, movimento.capture.col, VAZIA);
   }
 
-  const reachedEnd = piece.player === 'red' ? move.to.row === 0 : move.to.row === 7;
-  nextBoard[move.to.row][move.to.col] = {
-    player: piece.player,
-    king: piece.king || reachedEnd,
-  };
+  const chegouAoFinal = jogador === 'red' ? movimento.to.row === 0 : movimento.to.row === 7;
+  if (chegouAoFinal && !ehDama(peca)) {
+    novoTabuleiro.transformarCasa(movimento.to.row, movimento.to.col, virarDama(jogador));
+  }
 
-  return nextBoard;
+  return novoTabuleiro.grid;
 }
 
-function hasPieces(board: Board, player: Player) {
-  for (const row of board) {
-    for (const piece of row) {
-      if (piece?.player === player) return true;
+function temPecas(tabuleiro: Board, jogador: Player): boolean {
+  for (const linha of tabuleiro) {
+    for (const peca of linha) {
+      if (jogadorDaPeca(peca) === jogador) return true;
     }
   }
   return false;
 }
 
-export function getWinner(board: Board, playerToMove: Player): Player | null {
-  const otherPlayer = getOtherPlayer(playerToMove);
-
-  if (!hasPieces(board, playerToMove)) return otherPlayer;
-  if (!hasPieces(board, otherPlayer)) return playerToMove;
-  if (getLegalMoves(board, playerToMove).length === 0) return otherPlayer;
-
+export function getWinner(tabuleiro: Board, jogadorDaVez: Player): Player | null {
+  const adversario = outroJogador(jogadorDaVez);
+  if (!temPecas(tabuleiro, jogadorDaVez)) return adversario;
+  if (!temPecas(tabuleiro, adversario)) return jogadorDaVez;
+  if (getLegalMoves(tabuleiro, jogadorDaVez).length === 0) return adversario;
   return null;
 }

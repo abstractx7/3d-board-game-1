@@ -1,14 +1,16 @@
 import { create } from 'zustand';
-import { applyMove, createInitialBoard, getMovesForPiece, getWinner } from '../game/checkers';
+import { applyMove, createInitialBoard, getCaptureSequences, getMovesForPiece, getWinner } from '../game/checkers';
+import { jogadorDaPeca } from '../game/Grid';
 import { loadSavedGame, saveGame } from '../services/gameApi';
-import type { Board, Cell, GameSettings, GameSnapshot, Move, Player, Screen, Score } from '../types/game';
+import type { Board, Cell, GameSettings, GameSnapshot, Player, Screen, Score } from '../types/game';
 
 type GameState = {
   screen: Screen;
-  board: Board;
+  grid: Board;
   currentPlayer: Player;
   selectedCell: Cell | null;
-  chainFrom: Cell | null;
+  capturePath: Cell[];
+  isAnimating: boolean;
   winner: Player | null;
   isFinished: boolean;
   scores: Score;
@@ -28,178 +30,210 @@ type GameState = {
   chooseCell: (cell: Cell) => void;
 };
 
-const defaultSettings: GameSettings = {
+const configuracoesIniciais: GameSettings = {
   playerNames: { red: 'Jogador 1', blue: 'Jogador 2' },
   highlightMoves: true,
   boardTheme: 'classic',
 };
 
-const emptyScore: Score = { red: 0, blue: 0 };
+const placarInicial: Score = { red: 0, blue: 0 };
 
-function makeSnapshot(state: GameState): GameSnapshot {
+function outroJogador(jogador: Player): Player {
+  return jogador === 'red' ? 'blue' : 'red';
+}
+
+function criarSave(state: GameState): GameSnapshot {
   return {
-    board: state.board,
+    grid: state.grid,
     currentPlayer: state.currentPlayer,
     scores: state.scores,
     round: state.round,
     winner: state.winner,
     isFinished: state.isFinished,
-    chainFrom: state.chainFrom,
     settings: state.settings,
     updatedAt: new Date().toISOString(),
   };
 }
 
-function otherPlayer(player: Player): Player {
-  return player === 'red' ? 'blue' : 'red';
-}
+export const useGameStore = create<GameState>((set, get) => {
+  function terminarJogada(grid: Board, jogador: Player): void {
+    const vencedor = getWinner(grid, jogador);
+    const placar = { ...get().scores };
+    if (vencedor) placar[vencedor] += 1;
 
-export const useGameStore = create<GameState>((set, get) => ({
-  screen: 'home',
-  board: createInitialBoard(),
-  currentPlayer: 'red',
-  selectedCell: null,
-  chainFrom: null,
-  winner: null,
-  isFinished: false,
-  scores: { ...emptyScore },
-  round: 1,
-  settings: defaultSettings,
-  hasSavedGame: false,
-  message: '',
-
-  setScreen: (screen) => set({ screen, message: '' }),
-
-  setPlayerName: (player, name) =>
-    set((state) => ({
-      settings: {
-        ...state.settings,
-        playerNames: { ...state.settings.playerNames, [player]: name },
-      },
-    })),
-
-  setHighlightMoves: (enabled) =>
-    set((state) => ({ settings: { ...state.settings, highlightMoves: enabled } })),
-
-  setBoardTheme: (theme) =>
-    set((state) => ({ settings: { ...state.settings, boardTheme: theme } })),
-
-  startGame: () =>
     set({
-      screen: 'game',
-      board: createInitialBoard(),
-      currentPlayer: 'red',
+      grid,
+      currentPlayer: jogador,
       selectedCell: null,
-      chainFrom: null,
-      winner: null,
-      isFinished: false,
-      scores: { ...emptyScore },
-      round: 1,
+      capturePath: [],
+      isAnimating: false,
+      winner: vencedor,
+      isFinished: Boolean(vencedor),
+      scores: placar,
       message: '',
-    }),
+    });
+  }
 
-  startNextRound: () =>
-    set((state) => ({
-      screen: 'game',
-      board: createInitialBoard(),
-      currentPlayer: 'red',
-      selectedCell: null,
-      chainFrom: null,
-      winner: null,
-      isFinished: false,
-      round: state.round + 1,
-      message: '',
-    })),
+  return {
+    screen: 'home',
+    grid: createInitialBoard(),
+    currentPlayer: 'red',
+    selectedCell: null,
+    capturePath: [],
+    isAnimating: false,
+    winner: null,
+    isFinished: false,
+    scores: { ...placarInicial },
+    round: 1,
+    settings: configuracoesIniciais,
+    hasSavedGame: false,
+    message: '',
 
-  chooseCell: (cell) => {
-    const state = get();
-    if (state.isFinished) return;
+    setScreen: (screen) => set({ screen, message: '' }),
 
-    const selectedMove = state.selectedCell
-      ? getMovesForPiece(state.board, state.currentPlayer, state.selectedCell, state.chainFrom)
-          .find((move) => move.to.row === cell.row && move.to.col === cell.col)
-      : undefined;
+    setPlayerName: (player, name) =>
+      set((state) => ({
+        settings: {
+          ...state.settings,
+          playerNames: { ...state.settings.playerNames, [player]: name },
+        },
+      })),
 
-    if (selectedMove) {
-      const nextBoard = applyMove(state.board, selectedMove);
-      let nextPlayer = state.currentPlayer;
-      let nextChain: Cell | null = null;
+    setHighlightMoves: (enabled) =>
+      set((state) => ({ settings: { ...state.settings, highlightMoves: enabled } })),
 
-      if (selectedMove.capture) {
-        const moreCaptures = getMovesForPiece(nextBoard, state.currentPlayer, selectedMove.to, selectedMove.to)
-          .filter((move) => move.capture);
-        if (moreCaptures.length > 0) nextChain = selectedMove.to;
+    setBoardTheme: (theme) =>
+      set((state) => ({ settings: { ...state.settings, boardTheme: theme } })),
+
+    startGame: () =>
+      set({
+        screen: 'game',
+        grid: createInitialBoard(),
+        currentPlayer: 'red',
+        selectedCell: null,
+        capturePath: [],
+        isAnimating: false,
+        winner: null,
+        isFinished: false,
+        scores: { ...placarInicial },
+        round: 1,
+        message: '',
+      }),
+
+    startNextRound: () =>
+      set((state) => ({
+        screen: 'game',
+        grid: createInitialBoard(),
+        currentPlayer: 'red',
+        selectedCell: null,
+        capturePath: [],
+        isAnimating: false,
+        winner: null,
+        isFinished: false,
+        round: state.round + 1,
+        message: '',
+      })),
+
+    chooseCell: (cell) => {
+      const state = get();
+      if (state.isFinished || state.isAnimating) return;
+
+      if (state.selectedCell) {
+        const sequencias = getCaptureSequences(state.grid, state.currentPlayer, state.selectedCell);
+        const sequenciaEscolhida = sequencias.find((sequencia) => {
+          const ultimaJogada = sequencia[sequencia.length - 1];
+          return ultimaJogada.to.row === cell.row && ultimaJogada.to.col === cell.col;
+        });
+
+        if (sequenciaEscolhida) {
+          const caminho = [sequenciaEscolhida[0].from];
+          set({ isAnimating: true, selectedCell: sequenciaEscolhida[0].from, message: '' });
+
+          void (async () => {
+            let grid = state.grid;
+
+            for (const jogada of sequenciaEscolhida) {
+              await new Promise((resolve) => setTimeout(resolve, 420));
+              grid = applyMove(grid, jogada);
+              caminho.push(jogada.to);
+              set({ grid, selectedCell: jogada.to, capturePath: [...caminho] });
+            }
+
+            terminarJogada(grid, outroJogador(state.currentPlayer));
+            if (sequenciaEscolhida.length > 1) {
+              set({ message: `${sequenciaEscolhida.length} capturas em sequência!`, capturePath: caminho });
+            }
+          })();
+          return;
+        }
+
+        // Se há captura, o jogador escolhe uma casa final da sequência.
+        if (sequencias.length > 0) return;
+
+        const movimento = getMovesForPiece(state.grid, state.currentPlayer, state.selectedCell)
+          .find((item) => item.to.row === cell.row && item.to.col === cell.col);
+
+        if (movimento) {
+          const novoGrid = applyMove(state.grid, movimento);
+          terminarJogada(novoGrid, outroJogador(state.currentPlayer));
+          return;
+        }
       }
 
-      if (!nextChain) nextPlayer = otherPlayer(state.currentPlayer);
-      const winner = getWinner(nextBoard, nextPlayer);
-      const nextScores = { ...state.scores };
-      if (winner) nextScores[winner] += 1;
-
-      set({
-        board: nextBoard,
-        currentPlayer: nextPlayer,
-        selectedCell: nextChain,
-        chainFrom: nextChain,
-        winner,
-        isFinished: Boolean(winner),
-        scores: nextScores,
-      });
-      return;
-    }
-
-    if (state.chainFrom) return;
-    const piece = state.board[cell.row]?.[cell.col];
-    if (!piece || piece.player !== state.currentPlayer) {
-      set({ selectedCell: null });
-      return;
-    }
-
-    const moves: Move[] = getMovesForPiece(state.board, state.currentPlayer, cell, null);
-    set({ selectedCell: moves.length > 0 ? cell : null });
-  },
-
-  checkSavedGame: async () => {
-    try {
-      const saved = await loadSavedGame();
-      set({ hasSavedGame: Boolean(saved) });
-    } catch {
-      set({ hasSavedGame: false });
-    }
-  },
-
-  continueSavedGame: async () => {
-    try {
-      const saved = await loadSavedGame();
-      if (!saved) {
-        set({ hasSavedGame: false, message: 'Nenhuma partida salva foi encontrada.' });
+      const peca = state.grid[cell.row]?.[cell.col];
+      if (jogadorDaPeca(peca) !== state.currentPlayer) {
+        set({ selectedCell: null, capturePath: [] });
         return;
       }
-      set({
-        board: saved.board,
-        currentPlayer: saved.currentPlayer,
-        scores: saved.scores,
-        round: saved.round,
-        winner: saved.winner,
-        isFinished: saved.isFinished,
-        chainFrom: saved.chainFrom,
-        selectedCell: saved.chainFrom,
-        settings: saved.settings,
-        screen: 'game',
-        hasSavedGame: true,
-        message: 'Partida carregada.',
-      });
-    } catch (error) {
-      set({ message: error instanceof Error ? error.message : 'Não foi possível carregar o jogo.' });
-    }
-  },
 
-  saveGameNow: async () => {
-    try {
-      await saveGame(makeSnapshot(get()));
-      set({ hasSavedGame: true, message: 'Partida salva.' });
-    } catch (error) {
-      set({ message: error instanceof Error ? error.message : 'Não foi possível salvar o jogo.' });
-    }
-  },
-}));
+      const movimentos = getMovesForPiece(state.grid, state.currentPlayer, cell);
+      set({ selectedCell: movimentos.length > 0 ? cell : null, capturePath: [], message: '' });
+    },
+
+    checkSavedGame: async () => {
+      try {
+        const saved = await loadSavedGame();
+        set({ hasSavedGame: Boolean(saved) });
+      } catch {
+        set({ hasSavedGame: false });
+      }
+    },
+
+    continueSavedGame: async () => {
+      try {
+        const saved = await loadSavedGame();
+        if (!saved) {
+          set({ hasSavedGame: false, message: 'Nenhuma partida salva foi encontrada.' });
+          return;
+        }
+
+        set({
+          grid: saved.grid,
+          currentPlayer: saved.currentPlayer,
+          scores: saved.scores,
+          round: saved.round,
+          winner: saved.winner,
+          isFinished: saved.isFinished,
+          selectedCell: null,
+          capturePath: [],
+          isAnimating: false,
+          settings: saved.settings || configuracoesIniciais,
+          screen: 'game',
+          hasSavedGame: true,
+          message: 'Partida carregada.',
+        });
+      } catch (error) {
+        set({ message: error instanceof Error ? error.message : 'Não foi possível carregar o jogo.' });
+      }
+    },
+
+    saveGameNow: async () => {
+      try {
+        await saveGame(criarSave(get()));
+        set({ hasSavedGame: true, message: 'Partida salva.' });
+      } catch (error) {
+        set({ message: error instanceof Error ? error.message : 'Não foi possível salvar o jogo.' });
+      }
+    },
+  };
+});
