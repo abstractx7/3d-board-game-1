@@ -1,0 +1,15 @@
+export const colors = {
+  background: '#111827',
+  panel: '#1f2937',
+  panelLight: '#263449',
+  text: '#f9fafb',
+  muted: '#9ca3af',
+  accent: '#f59e0b',
+  green: '#34d399',
+  red: '#e76f51',
+  blue: '#60a5fa',
+  lightSquare: '#f0dfbf',
+  darkSquare: '#77533b',
+  woodLight: '#ddb77f',
+  woodDark: '#68442d',
+};
